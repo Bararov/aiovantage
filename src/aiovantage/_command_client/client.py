@@ -146,10 +146,15 @@ class CommandClient:
         Returns:
             The response lines received from the server.
         """
-        conn = await self._get_connection()
-
-        # Send the command
+        # Send the command. The connection must be fetched *inside* the command
+        # lock: if it were fetched before waiting for the lock, a command queued
+        # behind one whose read is abandoned (which closes the connection) would
+        # still hold the now-closed connection and fail with "Client not
+        # connected", and a reconnect/authenticate running outside the lock could
+        # read from the socket concurrently with another command's read
+        # ("readuntil() called while another coroutine is already waiting").
         async with self._command_lock:
+            conn = await self._get_connection()
             logger.debug("Sending command: %s", request)
             await conn.write(f"{request}\n")
 
